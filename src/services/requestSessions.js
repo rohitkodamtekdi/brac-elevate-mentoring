@@ -281,15 +281,33 @@ module.exports = class requestSessionsHelper {
 				)
 			}
 
-			// Search on the request title, before pagination so count stays correct
+			// Search on the request title and the other user's name, before pagination so count stays correct
 			const searchText = String(query.searchText || '')
 				.trim()
 				.toLowerCase()
 			if (searchText) {
-				combinedData = combinedData.filter((session) =>
-					String(session.title || '')
-						.toLowerCase()
-						.includes(searchText)
+				const getOtherUserIds = (session) => {
+					if (String(session.requestor_id) !== String(userId)) return [session.requestor_id]
+					if (Array.isArray(session.requestees) && session.requestees.length > 0) return session.requestees
+					return session.requestee_id ? [session.requestee_id] : []
+				}
+				const searchUserIds = [...new Set(combinedData.flatMap(getOtherUserIds).filter(Boolean).map(String))]
+				const searchUsers = searchUserIds.length
+					? await userExtensionQueries.getUsersByUserIds(
+							searchUserIds,
+							{ attributes: ['user_id', 'name'] },
+							tenantCode
+					  )
+					: []
+				const nameMap = Object.fromEntries(
+					searchUsers.map((u) => [String(u.user_id), String(u.name || '').toLowerCase()])
+				)
+				combinedData = combinedData.filter(
+					(session) =>
+						String(session.title || '')
+							.toLowerCase()
+							.includes(searchText) ||
+						getOtherUserIds(session).some((id) => (nameMap[String(id)] || '').includes(searchText))
 				)
 			}
 
